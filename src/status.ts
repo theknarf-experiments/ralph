@@ -9,18 +9,75 @@ function shortenProject(path: string): string {
   return path;
 }
 
-function getProcessTree(pid: number): string[] {
+// --- Process tree ---
+
+interface ProcNode {
+  pid: number;
+  args: string;
+  children: ProcNode[];
+}
+
+function getProcessTree(rootPid: number): ProcNode | null {
   try {
-    const proc = Bun.spawnSync({
-      cmd: ["pstree", "-a", "--long", String(pid)],
+    const result = Bun.spawnSync({
+      cmd: ["ps", "-e", "-o", "pid=", "-o", "ppid=", "-o", "args="],
       stdout: "pipe",
       stderr: "pipe",
     });
-    const output = new TextDecoder().decode(proc.stdout).trim();
-    if (!output) return [];
-    return output.split("\n");
+    const output = new TextDecoder().decode(result.stdout).trim();
+    if (!output) return null;
+
+    const info = new Map<number, { ppid: number; args: string }>();
+    const childMap = new Map<number, number[]>();
+
+    for (const line of output.split("\n")) {
+      const m = line.match(/^\s*(\d+)\s+(\d+)\s+(.*)$/);
+      if (!m) continue;
+      const pid = parseInt(m[1]);
+      const ppid = parseInt(m[2]);
+      const args = m[3].trim();
+      // Skip kernel threads (shown as [name] in ps)
+      if (args.startsWith("[") && args.endsWith("]")) continue;
+      info.set(pid, { ppid, args });
+      if (!childMap.has(ppid)) childMap.set(ppid, []);
+      childMap.get(ppid)!.push(pid);
+    }
+
+    if (!info.has(rootPid)) return null;
+
+    function build(pid: number): ProcNode {
+      const children: ProcNode[] = [];
+      for (const childPid of childMap.get(pid) ?? []) {
+        if (info.has(childPid)) children.push(build(childPid));
+      }
+      return { pid, args: info.get(pid)!.args, children };
+    }
+
+    return build(rootPid);
   } catch {
-    return [];
+    return null;
+  }
+}
+
+function truncateArgs(args: string, maxLen: number = 80): string {
+  if (args.length <= maxLen) return args;
+  return args.slice(0, maxLen) + "...";
+}
+
+function printTree(
+  node: ProcNode,
+  prefix: string = "",
+  isLast: boolean = true,
+  isRoot: boolean = true
+) {
+  const connector = isRoot ? "" : isLast ? "└─ " : "├─ ";
+  const pidStr = String(node.pid);
+  const args = truncateArgs(node.args);
+  console.log(c.dim(`  ${prefix}${connector}${pidStr} ${args}`));
+
+  const childPrefix = isRoot ? "" : prefix + (isLast ? "   " : "│  ");
+  for (let i = 0; i < node.children.length; i++) {
+    printTree(node.children[i], childPrefix, i === node.children.length - 1, false);
   }
 }
 
@@ -98,9 +155,7 @@ export function runStatus() {
 
     if (row.pid) {
       const tree = getProcessTree(row.pid);
-      for (const line of tree) {
-        console.log(c.dim(`  ${line}`));
-      }
+      if (tree) printTree(tree);
     }
   }
 
