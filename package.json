@@ -3,6 +3,9 @@
   "version": "0.1.0",
   "description": "Ralph Wiggum loop — autonomous Claude Code iteration runner",
   "private": true,
+  "scripts": {
+    "test": "bun test"
+  },
   "bin": {
     "ralph": "./ralph.ts"
   },

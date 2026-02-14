@@ -13,16 +13,6 @@ export const c = {
   boldRed: (s: string) => `\x1b[1;31m${s}\x1b[0m`,
 };
 
-// --- Console output ---
-
-function ts(): string {
-  return new Date().toLocaleTimeString("en-GB", { hour12: false });
-}
-
-export function log(msg: string, coloredMsg?: string) {
-  console.log(`${c.dim(`[${ts()}]`)} ${coloredMsg ?? msg}`);
-}
-
 // --- Text helpers ---
 
 export function shortenPath(path: string): string {

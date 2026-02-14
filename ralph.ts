@@ -10,23 +10,25 @@ import { Effect, Layer, Scope } from "effect"
 import { DbLive, Db } from "./src/services/Db"
 import { ProcessManagerLive, ProcessManager } from "./src/services/ProcessManager"
 import { TmuxLive, Tmux } from "./src/services/Tmux"
+import { ConsoleLive, Console } from "./src/services/Console"
 import { runCommand } from "./src/commands/run"
 import { statusCommand } from "./src/commands/status"
 import { stopCommand } from "./src/commands/stop"
 import { restartCommand } from "./src/commands/restart"
 import { logsCommand } from "./src/commands/logs"
 
-const AppLayer = Layer.mergeAll(DbLive, ProcessManagerLive, TmuxLive)
+const AppLayer = Layer.mergeAll(DbLive, ProcessManagerLive, TmuxLive, ConsoleLive)
 
 async function run(
-  effect: Effect.Effect<void, any, Db | ProcessManager | Tmux | Scope.Scope>
+  effect: Effect.Effect<void, any, Db | ProcessManager | Tmux | Console | Scope.Scope>
 ) {
   await Effect.runPromise(
     effect.pipe(
       Effect.catchTags({
         RunNotFound: (e: { name?: string }) =>
-          Effect.sync(() => {
-            console.error(
+          Effect.gen(function* () {
+            const con = yield* Effect.service(Console)
+            con.error(
               e.name
                 ? `No running process matching '${e.name}'`
                 : "No runs found"
@@ -34,26 +36,30 @@ async function run(
             process.exitCode = 1
           }),
         AmbiguousName: (e: { name: string; matches: string[] }) =>
-          Effect.sync(() => {
-            console.error(
+          Effect.gen(function* () {
+            const con = yield* Effect.service(Console)
+            con.error(
               `Ambiguous name '${e.name}', matches: ${e.matches.join(", ")}`
             )
             process.exitCode = 1
           }),
         InvalidPrompt: (e: { reason: string }) =>
-          Effect.sync(() => {
-            console.error(`Error: ${e.reason}`)
+          Effect.gen(function* () {
+            const con = yield* Effect.service(Console)
+            con.error(`Error: ${e.reason}`)
             process.exitCode = 1
           }),
         ProcessNotRecorded: (e: { name: string }) =>
-          Effect.sync(() => {
-            console.error(`No PID recorded for ${e.name}`)
+          Effect.gen(function* () {
+            const con = yield* Effect.service(Console)
+            con.error(`No PID recorded for ${e.name}`)
             process.exitCode = 1
           }),
         TmuxPaneGone: (e: { target: string; cmd: string }) =>
-          Effect.sync(() => {
-            console.error(`Tmux pane ${e.target} no longer exists`)
-            console.log(`Run manually:\n  ${e.cmd}`)
+          Effect.gen(function* () {
+            const con = yield* Effect.service(Console)
+            con.error(`Tmux pane ${e.target} no longer exists`)
+            con.print(`Run manually:\n  ${e.cmd}`)
             process.exitCode = 1
           }),
       }),

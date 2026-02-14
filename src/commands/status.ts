@@ -1,6 +1,7 @@
 import { Effect } from "effect"
 import { Db } from "../services/Db"
 import { ProcessManager, type ProcNode } from "../services/ProcessManager"
+import { Console } from "../services/Console"
 import { c } from "../log"
 import { generateName } from "../names"
 import { homedir } from "os"
@@ -17,6 +18,7 @@ function truncateArgs(args: string, maxLen: number = 80): string {
 }
 
 function printTree(
+  print: (...args: string[]) => void,
   node: ProcNode,
   prefix: string = "",
   isLast: boolean = true,
@@ -25,23 +27,24 @@ function printTree(
   const connector = isRoot ? "" : isLast ? "└─ " : "├─ "
   const pidStr = String(node.pid)
   const args = truncateArgs(node.args)
-  console.log(c.dim(`  ${prefix}${connector}${pidStr} ${args}`))
+  print(c.dim(`  ${prefix}${connector}${pidStr} ${args}`))
 
   const childPrefix = isRoot ? "" : prefix + (isLast ? "   " : "│  ")
   node.children.forEach((child, i) => {
-    printTree(child, childPrefix, i === node.children.length - 1, false)
+    printTree(print, child, childPrefix, i === node.children.length - 1, false)
   })
 }
 
-export const statusCommand: Effect.Effect<void, never, Db | ProcessManager> =
+export const statusCommand: Effect.Effect<void, never, Db | ProcessManager | Console> =
   Effect.gen(function* () {
     const db = yield* Effect.service(Db)
     const pm = yield* Effect.service(ProcessManager)
+    const con = yield* Effect.service(Console)
 
     const rows = yield* db.getRunningRuns()
 
     if (rows.length === 0) {
-      console.log("No running Ralph processes.")
+      con.print("No running Ralph processes.")
       return
     }
 
@@ -66,13 +69,13 @@ export const statusCommand: Effect.Effect<void, never, Db | ProcessManager> =
     }
 
     if (alive.length === 0) {
-      console.log("No running Ralph processes.")
+      con.print("No running Ralph processes.")
       return
     }
 
     // Display table
     const header = `${"Name".padEnd(18)}${"PID".padEnd(8)}${"Project".padEnd(25)}${"Iter".padEnd(6)}${"Uptime".padEnd(9)}${"Tmux".padEnd(13)}Session`
-    console.log(c.bold(header))
+    con.print(c.bold(header))
 
     for (const row of alive) {
       const name = generateName(row.id).padEnd(18)
@@ -97,13 +100,13 @@ export const statusCommand: Effect.Effect<void, never, Db | ProcessManager> =
 
       const session = row.session_id ? row.session_id.slice(0, 8) : "-"
 
-      console.log(
+      con.print(
         `${name}${pid}${project}${iter}${uptime}${tmux}${session}`
       )
 
       if (row.pid) {
         const tree = yield* pm.getTree(row.pid)
-        if (tree) printTree(tree)
+        if (tree) printTree(con.print, tree)
       }
     }
   })

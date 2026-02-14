@@ -5,7 +5,8 @@ import { z } from "zod"
 import { Db, DB_PATH } from "../services/Db"
 import { Tmux } from "../services/Tmux"
 import { InvalidPrompt } from "../errors"
-import { c, log, shortenPath, summarizeBash } from "../log"
+import { Console } from "../services/Console"
+import { c, shortenPath, summarizeBash } from "../log"
 
 // --- Schemas ---
 
@@ -45,7 +46,7 @@ const ResultEvent = z.object({
 
 // --- Stream helpers ---
 
-function extractTestSummary(text: string): string | null {
+export function extractTestSummary(text: string): string | null {
   const ok = text.match(/test result: ok\. (\d+) passed/)
   if (ok?.[1]) return `${ok[1]} passed`
   const fail =
@@ -55,7 +56,7 @@ function extractTestSummary(text: string): string | null {
   return null
 }
 
-function extractBuildResult(text: string): string | null {
+export function extractBuildResult(text: string): string | null {
   if (text.includes("Finished")) {
     const m = text.match(/Finished.*?in (.+)/)
     return m?.[1] ? `ok (${m[1].trim()})` : "ok"
@@ -72,7 +73,7 @@ function extractBuildResult(text: string): string | null {
 
 export const runCommand = (
   rawOpts: Record<string, unknown>
-): Effect.Effect<void, InvalidPrompt, Db | Tmux | Scope.Scope> =>
+): Effect.Effect<void, InvalidPrompt, Db | Tmux | Console | Scope.Scope> =>
   Effect.gen(function* () {
     const opts = CliOpts.parse(rawOpts)
 
@@ -105,6 +106,7 @@ export const runCommand = (
 
     const db = yield* Effect.service(Db)
     const tmuxSvc = yield* Effect.service(Tmux)
+    const con = yield* Effect.service(Console)
     const projectDir = process.cwd()
     const tmux = yield* tmuxSvc.getInfo()
 
@@ -163,48 +165,48 @@ export const runCommand = (
             switch (name) {
               case "Read": {
                 const p = shortenPath(String(inp.file_path ?? "?"))
-                log(`READ  ${p}`, `${c.dim("READ")}  ${p}`)
+                con.log(`READ  ${p}`, `${c.dim("READ")}  ${p}`)
                 logEvent("read", p, line)
                 break
               }
               case "Edit": {
                 const p = shortenPath(String(inp.file_path ?? "?"))
-                log(`EDIT  ${p}`, `${c.yellow("EDIT")}  ${p}`)
+                con.log(`EDIT  ${p}`, `${c.yellow("EDIT")}  ${p}`)
                 logEvent("edit", p, line)
                 break
               }
               case "Write": {
                 const p = shortenPath(String(inp.file_path ?? "?"))
-                log(`WRITE ${p}`, `${c.yellow("WRITE")} ${p}`)
+                con.log(`WRITE ${p}`, `${c.yellow("WRITE")} ${p}`)
                 logEvent("write", p, line)
                 break
               }
               case "Glob": {
                 const p = String(inp.pattern ?? "?")
-                log(`GLOB  ${p}`, `${c.dim("GLOB")}  ${c.dim(p)}`)
+                con.log(`GLOB  ${p}`, `${c.dim("GLOB")}  ${c.dim(p)}`)
                 logEvent("glob", p)
                 break
               }
               case "Grep": {
                 const p = String(inp.pattern ?? "?")
-                log(`GREP  ${p}`, `${c.cyan("GREP")}  ${p}`)
+                con.log(`GREP  ${p}`, `${c.cyan("GREP")}  ${p}`)
                 logEvent("grep", p)
                 break
               }
               case "Bash": {
                 const cmd = summarizeBash(String(inp.command ?? "?"))
-                log(`BASH  ${cmd}`, `${c.magenta("BASH")}  ${cmd}`)
+                con.log(`BASH  ${cmd}`, `${c.magenta("BASH")}  ${cmd}`)
                 logEvent("bash", cmd, line)
                 break
               }
               case "Task": {
                 const d = String(inp.description ?? "?")
-                log(`TASK  ${d}`, `${c.boldCyan("TASK")}  ${d}`)
+                con.log(`TASK  ${d}`, `${c.boldCyan("TASK")}  ${d}`)
                 logEvent("task", d)
                 break
               }
               default:
-                log(name.toUpperCase(), c.cyan(name.toUpperCase()))
+                con.log(name.toUpperCase(), c.cyan(name.toUpperCase()))
                 logEvent("tool", name)
             }
           } else if (block.type === "text") {
@@ -218,7 +220,7 @@ export const runCommand = (
                   trimmed.length > 150
                     ? trimmed.slice(0, 150) + "..."
                     : trimmed
-                log(`  ... ${msg}`, c.dim(`  ... ${msg}`))
+                con.log(`  ... ${msg}`, c.dim(`  ... ${msg}`))
               })
             if (text) logEvent("text", text)
           }
@@ -238,7 +240,7 @@ export const runCommand = (
           const colored = pass
             ? c.boldGreen(`  => TEST ${testSummary}`)
             : c.boldRed(`  => TEST ${testSummary}`)
-          log(`  => TEST ${testSummary}`, colored)
+          con.log(`  => TEST ${testSummary}`, colored)
           logEvent(pass ? "test_pass" : "test_fail", testSummary)
           return
         }
@@ -249,7 +251,7 @@ export const runCommand = (
           const colored = pass
             ? c.green(`  => BUILD ${buildResult}`)
             : c.boldRed(`  => BUILD ${buildResult}`)
-          log(`  => BUILD ${buildResult}`, colored)
+          con.log(`  => BUILD ${buildResult}`, colored)
           logEvent(pass ? "build_ok" : "build_fail", buildResult)
           return
         }
@@ -318,7 +320,7 @@ export const runCommand = (
     async function runCheck(): Promise<boolean> {
       if (!opts.check) return false
 
-      log(`Running acceptance check: ${opts.check}`)
+      con.log(`Running acceptance check: ${opts.check}`)
       const proc = spawn({
         cmd: [opts.check],
         stdout: "pipe",
@@ -333,7 +335,7 @@ export const runCommand = (
         .split("\n")
         .filter(Boolean)
         .forEach((line) => {
-          log(`  check: ${line}`)
+          con.log(`  check: ${line}`)
         })
 
       return code === 0
@@ -342,7 +344,7 @@ export const runCommand = (
     // --- Signal handling ---
 
     function onSignal(signal: string) {
-      log(signal === "SIGINT" ? "Interrupted" : "Terminated")
+      con.log(signal === "SIGINT" ? "Interrupted" : "Terminated")
       if (currentProcess) currentProcess.kill()
       finalStatus = signal === "SIGINT" ? "interrupted" : "terminated"
     }
@@ -362,14 +364,14 @@ export const runCommand = (
       ? yield* db.getLastSessionId(projectDir)
       : undefined
 
-    log("Ralph Wiggum loop starting")
-    log(
+    con.log("Ralph Wiggum loop starting")
+    con.log(
       `Config: hours=${opts.hours} deadline=${deadlineStr} prompt=${opts.prompt}`
     )
-    if (resumeId) log(`Resuming session: ${resumeId}`)
-    if (opts.check) log(`Acceptance check: ${opts.check}`)
-    log(`DB: ${DB_PATH}`)
-    console.log("")
+    if (resumeId) con.log(`Resuming session: ${resumeId}`)
+    if (opts.check) con.log(`Acceptance check: ${opts.check}`)
+    con.log(`DB: ${DB_PATH}`)
+    con.print("")
 
     logEvent("start", `hours=${opts.hours} prompt=${opts.prompt}`)
 
@@ -379,10 +381,10 @@ export const runCommand = (
 
       if (currentIteration === 1 && resumeId) {
         const msg = `=== Iteration ${currentIteration} RESUME (${remainingMin}m remaining) ===`
-        log(msg, c.boldCyan(msg))
+        con.log(msg, c.boldCyan(msg))
       } else {
         const msg = `=== Iteration ${currentIteration} (${remainingMin}m remaining) ===`
-        log(msg, c.bold(msg))
+        con.log(msg, c.bold(msg))
       }
 
       logEvent("iteration_start", `iteration=${currentIteration}`)
@@ -397,7 +399,7 @@ export const runCommand = (
 
       if (exitCode !== 0 && !lastSessionId) {
         const errMsg = stderr.trim() || `exit code ${exitCode}`
-        log(
+        con.log(
           `Claude failed to start: ${errMsg}`,
           c.boldRed(`Claude failed to start: ${errMsg}`)
         )
@@ -409,43 +411,43 @@ export const runCommand = (
 
       logEvent("iteration_end", `iteration=${currentIteration}`)
 
-      console.log("")
-      log(`Iteration ${currentIteration} complete`)
+      con.print("")
+      con.log(`Iteration ${currentIteration} complete`)
 
       if (opts.check) {
         const passed = yield* Effect.promise(() => runCheck())
         if (passed) {
-          log(
+          con.log(
             `Acceptance check PASSED after iteration ${currentIteration}!`
           )
           logEvent("check_pass", `iteration=${currentIteration}`)
-          console.log("")
-          console.log("============================================")
-          console.log(
+          con.print("")
+          con.print("============================================")
+          con.print(
             `  Ralph finished in ${currentIteration} iteration(s)`
           )
-          console.log(`  DB: ${DB_PATH}`)
-          console.log("============================================")
+          con.print(`  DB: ${DB_PATH}`)
+          con.print("============================================")
           finalStatus = "completed"
           return
         }
-        log("Acceptance check not yet passing")
+        con.log("Acceptance check not yet passing")
         logEvent("check_fail", `iteration=${currentIteration}`)
       }
 
-      console.log("")
+      con.print("")
     }
 
     const elapsedMin = Math.round((Date.now() - startTime) / 60000)
-    log(
+    con.log(
       `Time's up after ${currentIteration} iterations (${elapsedMin}m elapsed)`
     )
-    console.log("")
-    console.log("============================================")
-    console.log(
+    con.print("")
+    con.print("============================================")
+    con.print(
       `  Ralph ran ${currentIteration} iterations over ${elapsedMin}m`
     )
-    console.log(`  DB: ${DB_PATH}`)
-    console.log("============================================")
+    con.print(`  DB: ${DB_PATH}`)
+    con.print("============================================")
     finalStatus = "timeout"
   })

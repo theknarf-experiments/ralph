@@ -3,6 +3,7 @@ import { resolve } from "path"
 import { Db } from "../services/Db"
 import { ProcessManager } from "../services/ProcessManager"
 import { Tmux } from "../services/Tmux"
+import { Console } from "../services/Console"
 import {
   AmbiguousName,
   RunNotFound,
@@ -14,12 +15,13 @@ export const restartCommand = (
 ): Effect.Effect<
   void,
   RunNotFound | AmbiguousName | TmuxPaneGone,
-  Db | ProcessManager | Tmux
+  Db | ProcessManager | Tmux | Console
 > =>
   Effect.gen(function* () {
     const db = yield* Effect.service(Db)
     const pm = yield* Effect.service(ProcessManager)
     const tmux = yield* Effect.service(Tmux)
+    const con = yield* Effect.service(Console)
 
     // Try running first, then any status
     const match =
@@ -36,7 +38,7 @@ export const restartCommand = (
     if (row.pid) {
       const alive = yield* pm.isAlive(row.pid)
       if (alive) {
-        console.log(`Stopping ${fullName} (PID ${row.pid})...`)
+        con.print(`Stopping ${fullName} (PID ${row.pid})...`)
         yield* pm.kill(row.pid, "SIGTERM")
 
         const died = yield* pm.waitForDeath(row.pid)
@@ -63,9 +65,9 @@ export const restartCommand = (
       }
 
       yield* tmux.sendKeys(target, `cd "${row.project}" && ${cmd}`)
-      console.log(`Restarted ${fullName} in tmux ${target}`)
+      con.print(`Restarted ${fullName} in tmux ${target}`)
     } else {
-      console.log(
+      con.print(
         `No tmux pane recorded. Run manually:\n  cd "${row.project}" && ${cmd}`
       )
     }

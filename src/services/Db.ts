@@ -105,9 +105,9 @@ export class Db extends ServiceMap.Service<
 
 // --- Layer ---
 
-function openDb(): Database {
-  mkdirSync(DB_DIR, { recursive: true })
-  const db = new Database(DB_PATH)
+function openDb(path?: string): Database {
+  if (!path) mkdirSync(DB_DIR, { recursive: true })
+  const db = new Database(path ?? DB_PATH)
   db.run("PRAGMA journal_mode = WAL")
   db.run("PRAGMA synchronous = NORMAL")
 
@@ -160,15 +160,16 @@ function openDb(): Database {
   return db
 }
 
-export const DbLive = Layer.effect(Db)(
-  Effect.gen(function* () {
-    let db: Database
+export function makeDbLayer(dbPath?: string) {
+  return Layer.effect(Db)(
+    Effect.gen(function* () {
+      let db: Database
 
-    yield* Effect.acquireRelease(
-      Effect.sync(() => {
-        db = openDb()
-        return db
-      }),
+      yield* Effect.acquireRelease(
+        Effect.sync(() => {
+          db = openDb(dbPath)
+          return db
+        }),
       () => Effect.sync(() => db.close())
     )
 
@@ -315,5 +316,8 @@ export const DbLive = Layer.effect(Db)(
               ?.session_id
           ),
       })
-  })
-)
+    })
+  )
+}
+
+export const DbLive = makeDbLayer()
