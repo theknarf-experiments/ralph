@@ -12,7 +12,9 @@ coverage
 
 # logs
 logs
-_.log
+*.log
+*.db
+.ralph-logs/
 report.[0-9]_.[0-9]_.[0-9]_.[0-9]_.json
 
 # dotenv environment variable files

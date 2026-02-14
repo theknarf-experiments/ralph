@@ -5,15 +5,10 @@
  * Run from any project directory with a PROMPT.md describing the task.
  */
 
+import { Database } from "bun:sqlite";
 import { program } from "commander";
 import { spawn } from "bun";
-import {
-  existsSync,
-  mkdirSync,
-  appendFileSync,
-  readFileSync,
-  writeFileSync,
-} from "fs";
+import { existsSync, mkdirSync, readFileSync } from "fs";
 
 // --- CLI ---
 
@@ -35,7 +30,7 @@ const opts = program.opts<{
 }>();
 
 const LOG_DIR = ".ralph-logs";
-const SESSION_FILE = `${LOG_DIR}/last-session`;
+const DB_PATH = `${LOG_DIR}/ralph.db`;
 
 // --- Validate ---
 
@@ -46,7 +41,9 @@ if (!existsSync(opts.prompt)) {
 
 const promptContent = readFileSync(opts.prompt, "utf-8");
 if (promptContent.includes("TODO: Describe the task here")) {
-  console.error("Error: Prompt file still has the placeholder task description.");
+  console.error(
+    "Error: Prompt file still has the placeholder task description."
+  );
   console.error(`Edit the '# Task' section in ${opts.prompt} before running.`);
   process.exit(1);
 }
@@ -56,16 +53,68 @@ if (opts.check && !existsSync(opts.check)) {
   process.exit(1);
 }
 
-// --- Setup ---
+// --- Database ---
 
 mkdirSync(LOG_DIR, { recursive: true });
 
-const ts_stamp = new Date()
-  .toISOString()
-  .replace(/[T:]/g, "-")
-  .replace(/\..+/, "");
-const logFile = `${LOG_DIR}/ralph-${ts_stamp}.log`;
-const rawLogFile = `${LOG_DIR}/ralph-${ts_stamp}.raw.log`;
+const db = new Database(DB_PATH);
+db.run("PRAGMA journal_mode = WAL");
+db.run("PRAGMA synchronous = NORMAL");
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS runs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    started_at TEXT NOT NULL DEFAULT (datetime('now')),
+    ended_at TEXT,
+    prompt_file TEXT NOT NULL,
+    hours REAL NOT NULL,
+    session_id TEXT,
+    iterations INTEGER DEFAULT 0,
+    status TEXT NOT NULL DEFAULT 'running'
+  )
+`);
+
+db.run(`
+  CREATE TABLE IF NOT EXISTS events (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    run_id INTEGER NOT NULL REFERENCES runs(id),
+    iteration INTEGER NOT NULL,
+    timestamp TEXT NOT NULL DEFAULT (datetime('now')),
+    type TEXT NOT NULL,
+    detail TEXT,
+    raw_json TEXT
+  )
+`);
+
+db.run(`
+  CREATE INDEX IF NOT EXISTS idx_events_run ON events(run_id)
+`);
+db.run(`
+  CREATE INDEX IF NOT EXISTS idx_events_type ON events(type)
+`);
+
+const insertRun = db.prepare(
+  "INSERT INTO runs (prompt_file, hours) VALUES (?, ?)"
+);
+const updateRun = db.prepare(
+  "UPDATE runs SET ended_at = datetime('now'), iterations = ?, status = ?, session_id = ? WHERE id = ?"
+);
+const insertEvent = db.prepare(
+  "INSERT INTO events (run_id, iteration, type, detail, raw_json) VALUES (?, ?, ?, ?, ?)"
+);
+const getLastSessionId = db.prepare(
+  "SELECT session_id FROM runs WHERE session_id IS NOT NULL ORDER BY id DESC LIMIT 1"
+);
+
+const runId = Number(
+  insertRun.run(opts.prompt, opts.hours).lastInsertRowid
+);
+
+let currentIteration = 0;
+
+function logEvent(type: string, detail?: string, rawJson?: string) {
+  insertEvent.run(runId, currentIteration, type, detail ?? null, rawJson ?? null);
+}
 
 // --- Colors ---
 
@@ -82,20 +131,14 @@ const c = {
   boldRed: (s: string) => `\x1b[1;31m${s}\x1b[0m`,
 };
 
-// --- Logging ---
+// --- Console output ---
 
 function ts(): string {
   return new Date().toLocaleTimeString("en-GB", { hour12: false });
 }
 
 function log(msg: string, coloredMsg?: string) {
-  const t = ts();
-  console.log(`${c.dim(`[${t}]`)} ${coloredMsg ?? msg}`);
-  appendFileSync(logFile, `[${t}] ${msg}\n`);
-}
-
-function logRaw(line: string) {
-  appendFileSync(rawLogFile, line + "\n");
+  console.log(`${c.dim(`[${ts()}]`)} ${coloredMsg ?? msg}`);
 }
 
 // --- Stream-JSON filter ---
@@ -139,8 +182,6 @@ function extractBuildResult(text: string): string | null {
 let lastSessionId: string | null = null;
 
 function processStreamLine(line: string) {
-  logRaw(line);
-
   let event: any;
   try {
     event = JSON.parse(line);
@@ -148,10 +189,9 @@ function processStreamLine(line: string) {
     return;
   }
 
-  // Capture session ID — persist immediately so --resume works even if killed
+  // Capture session ID
   if (event.session_id && event.session_id !== lastSessionId) {
     lastSessionId = event.session_id;
-    writeFileSync(SESSION_FILE, lastSessionId);
   }
 
   const type = event.type;
@@ -167,40 +207,48 @@ function processStreamLine(line: string) {
           case "Read": {
             const p = shortenPath(inp.file_path ?? "?");
             log(`READ  ${p}`, `${c.dim("READ")}  ${p}`);
+            logEvent("read", p, line);
             break;
           }
           case "Edit": {
             const p = shortenPath(inp.file_path ?? "?");
             log(`EDIT  ${p}`, `${c.yellow("EDIT")}  ${p}`);
+            logEvent("edit", p, line);
             break;
           }
           case "Write": {
             const p = shortenPath(inp.file_path ?? "?");
             log(`WRITE ${p}`, `${c.yellow("WRITE")} ${p}`);
+            logEvent("write", p, line);
             break;
           }
           case "Glob": {
             const p = inp.pattern ?? "?";
             log(`GLOB  ${p}`, `${c.dim("GLOB")}  ${c.dim(p)}`);
+            logEvent("glob", p);
             break;
           }
           case "Grep": {
             const p = inp.pattern ?? "?";
             log(`GREP  ${p}`, `${c.cyan("GREP")}  ${p}`);
+            logEvent("grep", p);
             break;
           }
           case "Bash": {
             const cmd = summarizeBash(inp.command ?? "?");
             log(`BASH  ${cmd}`, `${c.magenta("BASH")}  ${cmd}`);
+            logEvent("bash", cmd, line);
             break;
           }
           case "Task": {
             const d = inp.description ?? "?";
             log(`TASK  ${d}`, `${c.boldCyan("TASK")}  ${d}`);
+            logEvent("task", d);
             break;
           }
           default:
             log(name.toUpperCase(), c.cyan(name.toUpperCase()));
+            logEvent("tool", name);
         }
       } else if (block.type === "text") {
         const text = (block.text ?? "").trim();
@@ -212,6 +260,7 @@ function processStreamLine(line: string) {
             log(`  ... ${msg}`, c.dim(`  ... ${msg}`));
           }
         }
+        if (text) logEvent("text", text);
       }
     }
   }
@@ -227,6 +276,7 @@ function processStreamLine(line: string) {
         ? c.boldGreen(`  => TEST ${testSummary}`)
         : c.boldRed(`  => TEST ${testSummary}`);
       log(`  => TEST ${testSummary}`, colored);
+      logEvent(pass ? "test_pass" : "test_fail", testSummary);
       return;
     }
 
@@ -237,6 +287,7 @@ function processStreamLine(line: string) {
         ? c.green(`  => BUILD ${buildResult}`)
         : c.boldRed(`  => BUILD ${buildResult}`);
       log(`  => BUILD ${buildResult}`, colored);
+      logEvent(pass ? "build_ok" : "build_fail", buildResult);
       return;
     }
   }
@@ -289,11 +340,6 @@ async function runIteration(
 
   if (buffer.trim()) processStreamLine(buffer.trim());
 
-  const stderrText = await new Response(proc.stderr).text();
-  if (stderrText.trim()) {
-    appendFileSync(logFile, stderrText);
-  }
-
   await proc.exited;
   currentProcess = null;
 }
@@ -326,16 +372,22 @@ async function runCheck(): Promise<boolean> {
 
 let currentProcess: ReturnType<typeof spawn> | null = null;
 
+function shutdown(status: string, code: number) {
+  updateRun.run(currentIteration, status, lastSessionId, runId);
+  db.close();
+  process.exit(code);
+}
+
 process.on("SIGINT", () => {
   log("Interrupted");
   if (currentProcess) currentProcess.kill();
-  process.exit(130);
+  shutdown("interrupted", 130);
 });
 
 process.on("SIGTERM", () => {
   log("Terminated");
   if (currentProcess) currentProcess.kill();
-  process.exit(143);
+  shutdown("terminated", 143);
 });
 
 // --- Main loop ---
@@ -347,60 +399,71 @@ const deadlineStr = new Date(deadlineMs).toLocaleTimeString("en-GB", {
 });
 
 let resumeId: string | undefined;
-if (opts.resume && existsSync(SESSION_FILE)) {
-  resumeId = readFileSync(SESSION_FILE, "utf-8").trim();
+if (opts.resume) {
+  const row = getLastSessionId.get() as { session_id: string } | null;
+  if (row) resumeId = row.session_id;
 }
 
 log("Ralph Wiggum loop starting");
-log(`Config: hours=${opts.hours} deadline=${deadlineStr} prompt=${opts.prompt}`);
+log(
+  `Config: hours=${opts.hours} deadline=${deadlineStr} prompt=${opts.prompt}`
+);
 if (resumeId) log(`Resuming session: ${resumeId}`);
 if (opts.check) log(`Acceptance check: ${opts.check}`);
-log(`Log: ${logFile}`);
-log(`Raw: ${rawLogFile}`);
+log(`DB: ${DB_PATH}`);
 console.log("");
 
-let iter = 0;
+logEvent("start", `hours=${opts.hours} prompt=${opts.prompt}`);
 
 while (Date.now() < deadlineMs) {
-  iter++;
+  currentIteration++;
   const remainingMin = Math.round((deadlineMs - Date.now()) / 60000);
 
-  if (iter === 1 && resumeId) {
-    const msg = `=== Iteration ${iter} RESUME (${remainingMin}m remaining) ===`;
+  if (currentIteration === 1 && resumeId) {
+    const msg = `=== Iteration ${currentIteration} RESUME (${remainingMin}m remaining) ===`;
     log(msg, c.boldCyan(msg));
   } else {
-    const msg = `=== Iteration ${iter} (${remainingMin}m remaining) ===`;
+    const msg = `=== Iteration ${currentIteration} (${remainingMin}m remaining) ===`;
     log(msg, c.bold(msg));
   }
 
-  const isResume = iter === 1 && resumeId !== undefined;
+  logEvent("iteration_start", `iteration=${currentIteration}`);
+
+  const isResume = currentIteration === 1 && resumeId !== undefined;
   const prompt = isResume ? "Continue." : readFileSync(opts.prompt, "utf-8");
   await runIteration(prompt, isResume ? resumeId : undefined);
 
+  logEvent("iteration_end", `iteration=${currentIteration}`);
+
   console.log("");
-  log(`Iteration ${iter} complete`);
+  log(`Iteration ${currentIteration} complete`);
 
   if (opts.check) {
     const passed = await runCheck();
     if (passed) {
-      log(`Acceptance check PASSED after iteration ${iter}!`);
+      log(`Acceptance check PASSED after iteration ${currentIteration}!`);
+      logEvent("check_pass", `iteration=${currentIteration}`);
       console.log("");
       console.log("============================================");
-      console.log(`  Ralph finished in ${iter} iteration(s)`);
-      console.log(`  Log: ${logFile}`);
+      console.log(`  Ralph finished in ${currentIteration} iteration(s)`);
+      console.log(`  DB: ${DB_PATH}`);
       console.log("============================================");
-      process.exit(0);
+      shutdown("completed", 0);
     }
     log("Acceptance check not yet passing");
+    logEvent("check_fail", `iteration=${currentIteration}`);
   }
 
   console.log("");
 }
 
 const elapsedMin = Math.round((Date.now() - startTime) / 60000);
-log(`Time's up after ${iter} iterations (${elapsedMin}m elapsed)`);
+log(`Time's up after ${currentIteration} iterations (${elapsedMin}m elapsed)`);
 console.log("");
 console.log("============================================");
-console.log(`  Ralph ran ${iter} iterations over ${elapsedMin}m`);
-console.log(`  Log: ${logFile}`);
+console.log(
+  `  Ralph ran ${currentIteration} iterations over ${elapsedMin}m`
+);
+console.log(`  DB: ${DB_PATH}`);
 console.log("============================================");
+shutdown("timeout", 0);
