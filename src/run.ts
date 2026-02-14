@@ -3,6 +3,13 @@ import { spawn } from "bun";
 import { existsSync, readFileSync } from "fs";
 import { openDb, getTmuxInfo, DB_PATH } from "./db";
 import { c, log, shortenPath, summarizeBash } from "./log";
+import {
+  CliOpts,
+  BaseEvent,
+  AssistantEvent,
+  ResultEvent,
+  SessionIdRow,
+} from "./schemas";
 
 // --- Stream helpers ---
 
@@ -32,12 +39,7 @@ function extractBuildResult(text: string): string | null {
 // --- Main loop ---
 
 export async function runLoop(program: Command) {
-  const opts = program.opts<{
-    hours: number;
-    prompt: string;
-    check?: string;
-    resume?: boolean;
-  }>();
+  const opts = CliOpts.parse(program.opts());
 
   // --- Validate ---
 
@@ -108,25 +110,29 @@ export async function runLoop(program: Command) {
   }
 
   function processStreamLine(line: string) {
-    let event: any;
+    let raw: unknown;
     try {
-      event = JSON.parse(line);
+      raw = JSON.parse(line);
     } catch {
       return;
     }
 
-    // Capture session ID
-    if (event.session_id && event.session_id !== lastSessionId) {
-      lastSessionId = event.session_id;
+    const base = BaseEvent.safeParse(raw);
+    if (!base.success) return;
+
+    // Capture session ID from any event type
+    const { session_id } = base.data;
+    if (session_id && session_id !== lastSessionId) {
+      lastSessionId = session_id;
     }
 
-    const type = event.type;
+    if (base.data.type === "assistant") {
+      const parsed = AssistantEvent.safeParse(raw);
+      if (!parsed.success) return;
 
-    if (type === "assistant") {
-      const content = event.message?.content ?? [];
-      for (const block of content) {
+      for (const block of parsed.data.message.content) {
         if (block.type === "tool_use") {
-          const name: string = block.name ?? "?";
+          const name = block.name ?? "?";
           const inp = block.input ?? {};
 
           switch (name) {
@@ -193,8 +199,11 @@ export async function runLoop(program: Command) {
       }
     }
 
-    if (type === "result") {
-      const result = event.result ?? "";
+    if (base.data.type === "result") {
+      const parsed = ResultEvent.safeParse(raw);
+      if (!parsed.success) return;
+
+      const { result } = parsed.data;
       if (!result) return;
 
       const testSummary = extractTestSummary(result);
@@ -326,10 +335,8 @@ export async function runLoop(program: Command) {
 
   let resumeId: string | undefined;
   if (opts.resume) {
-    const row = getLastSessionId.get(projectDir) as {
-      session_id: string;
-    } | null;
-    if (row) resumeId = row.session_id;
+    const parsed = SessionIdRow.safeParse(getLastSessionId.get(projectDir));
+    if (parsed.success) resumeId = parsed.data.session_id;
   }
 
   log("Ralph Wiggum loop starting");

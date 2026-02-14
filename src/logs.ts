@@ -1,15 +1,8 @@
+import { z } from "zod";
 import { openDb, findRunByName } from "./db";
 import { c } from "./log";
+import { EventRow, RunStatusCheck } from "./schemas";
 import { homedir } from "os";
-
-interface EventRow {
-  id: number;
-  run_id: number;
-  iteration: number;
-  timestamp: string;
-  type: string;
-  detail: string | null;
-}
 
 function colorForType(type: string): (s: string) => string {
   switch (type) {
@@ -65,9 +58,9 @@ export async function runLogs(
   console.log("");
 
   // Show existing events
-  const events = db
-    .prepare("SELECT id, run_id, iteration, timestamp, type, detail FROM events WHERE run_id = ? ORDER BY id")
-    .all(row.id) as EventRow[];
+  const events = z.array(EventRow).parse(
+    db.prepare("SELECT id, run_id, iteration, timestamp, type, detail FROM events WHERE run_id = ? ORDER BY id").all(row.id)
+  );
 
   for (const event of events) {
     printEvent(event);
@@ -84,11 +77,11 @@ export async function runLogs(
   while (true) {
     await Bun.sleep(1000);
 
-    const newEvents = db
-      .prepare(
+    const newEvents = z.array(EventRow).parse(
+      db.prepare(
         "SELECT id, run_id, iteration, timestamp, type, detail FROM events WHERE run_id = ? AND id > ? ORDER BY id"
-      )
-      .all(row.id, lastId) as EventRow[];
+      ).all(row.id, lastId)
+    );
 
     for (const event of newEvents) {
       printEvent(event);
@@ -96,12 +89,12 @@ export async function runLogs(
     }
 
     // Stop following when run ends
-    const current = db
-      .prepare("SELECT status FROM runs WHERE id = ?")
-      .get(row.id) as { status: string } | null;
+    const current = RunStatusCheck.nullable().safeParse(
+      db.prepare("SELECT status FROM runs WHERE id = ?").get(row.id)
+    );
 
-    if (!current || current.status !== "running") {
-      console.log(c.dim(`\n--- ${fullName} ${current?.status ?? "ended"} ---`));
+    if (!current.success || current.data.status !== "running") {
+      console.log(c.dim(`\n--- ${fullName} ${current.success ? current.data.status : "ended"} ---`));
       break;
     }
   }

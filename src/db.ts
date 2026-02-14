@@ -2,7 +2,9 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "fs";
 import { homedir } from "os";
 import { spawn } from "bun";
+import { z } from "zod";
 import { generateName } from "./names";
+import { RunRow } from "./schemas";
 
 // --- Database ---
 
@@ -68,21 +70,7 @@ export function openDb(): Database {
 
 // --- Run lookup ---
 
-export interface RunRow {
-  id: number;
-  started_at: string;
-  ended_at: string | null;
-  prompt_file: string;
-  hours: number;
-  session_id: string | null;
-  iterations: number;
-  status: string;
-  project: string | null;
-  pid: number | null;
-  tmux_session: string | null;
-  tmux_window: string | null;
-  tmux_pane: string | null;
-}
+export type { RunRow } from "./schemas";
 
 export function isProcessAlive(pid: number): boolean {
   try {
@@ -99,14 +87,14 @@ export function findRunByName(
   statusFilter?: string
 ): { row: RunRow; name: string } | null {
   let query = "SELECT * FROM runs";
-  const params: any[] = [];
+  const params: unknown[] = [];
   if (statusFilter) {
     query += " WHERE status = ?";
     params.push(statusFilter);
   }
   query += " ORDER BY id DESC";
 
-  const rows = db.prepare(query).all(...params) as RunRow[];
+  const rows = z.array(RunRow).parse(db.prepare(query).all(...params));
 
   if (!name) {
     if (rows.length === 0) return null;

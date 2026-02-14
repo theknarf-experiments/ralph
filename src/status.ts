@@ -1,6 +1,8 @@
+import { z } from "zod";
 import { openDb, isProcessAlive } from "./db";
 import { c } from "./log";
 import { generateName } from "./names";
+import { RunRow } from "./schemas";
 import { homedir } from "os";
 
 function shortenProject(path: string): string {
@@ -86,21 +88,9 @@ function printTree(
 export function runStatus() {
   const db = openDb();
 
-  const rows = db
-    .prepare(
-      "SELECT id, pid, project, iterations, started_at, tmux_session, tmux_window, tmux_pane, session_id FROM runs WHERE status = 'running' ORDER BY id"
-    )
-    .all() as Array<{
-    id: number;
-    pid: number | null;
-    project: string | null;
-    iterations: number;
-    started_at: string;
-    tmux_session: string | null;
-    tmux_window: string | null;
-    tmux_pane: string | null;
-    session_id: string | null;
-  }>;
+  const rows = z.array(RunRow).parse(
+    db.prepare("SELECT * FROM runs WHERE status = 'running' ORDER BY id").all()
+  );
 
   if (rows.length === 0) {
     console.log("No running Ralph processes.");
