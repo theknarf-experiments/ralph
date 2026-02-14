@@ -5,12 +5,63 @@
  * Run from any project directory with a PROMPT.md describing the task.
  */
 
-import { program } from "commander";
-import { runLoop } from "./src/run";
-import { runStatus } from "./src/status";
-import { runStop } from "./src/stop";
-import { runRestart } from "./src/restart";
-import { runLogs } from "./src/logs";
+import { program } from "commander"
+import { Effect, Layer, Scope } from "effect"
+import { DbLive, Db } from "./src/services/Db"
+import { ProcessManagerLive, ProcessManager } from "./src/services/ProcessManager"
+import { TmuxLive, Tmux } from "./src/services/Tmux"
+import { runCommand } from "./src/commands/run"
+import { statusCommand } from "./src/commands/status"
+import { stopCommand } from "./src/commands/stop"
+import { restartCommand } from "./src/commands/restart"
+import { logsCommand } from "./src/commands/logs"
+
+const AppLayer = Layer.mergeAll(DbLive, ProcessManagerLive, TmuxLive)
+
+async function run(
+  effect: Effect.Effect<void, any, Db | ProcessManager | Tmux | Scope.Scope>
+) {
+  await Effect.runPromise(
+    effect.pipe(
+      Effect.catchTags({
+        RunNotFound: (e: { name?: string }) =>
+          Effect.sync(() => {
+            console.error(
+              e.name
+                ? `No running process matching '${e.name}'`
+                : "No runs found"
+            )
+            process.exitCode = 1
+          }),
+        AmbiguousName: (e: { name: string; matches: string[] }) =>
+          Effect.sync(() => {
+            console.error(
+              `Ambiguous name '${e.name}', matches: ${e.matches.join(", ")}`
+            )
+            process.exitCode = 1
+          }),
+        InvalidPrompt: (e: { reason: string }) =>
+          Effect.sync(() => {
+            console.error(`Error: ${e.reason}`)
+            process.exitCode = 1
+          }),
+        ProcessNotRecorded: (e: { name: string }) =>
+          Effect.sync(() => {
+            console.error(`No PID recorded for ${e.name}`)
+            process.exitCode = 1
+          }),
+        TmuxPaneGone: (e: { target: string; cmd: string }) =>
+          Effect.sync(() => {
+            console.error(`Tmux pane ${e.target} no longer exists`)
+            console.log(`Run manually:\n  ${e.cmd}`)
+            process.exitCode = 1
+          }),
+      }),
+      Effect.scoped,
+      Effect.provide(AppLayer)
+    )
+  )
+}
 
 program
   .name("ralph")
@@ -20,27 +71,29 @@ program
   .option("--prompt <file>", "prompt file", "PROMPT.md")
   .option("--check <script>", "acceptance script — exits 0 = Ralph stops")
   .option("--resume", "resume last session for first iteration, then fresh")
-  .action(() => runLoop(program));
+  .action(() => run(runCommand(program.opts())))
 
 program
   .command("status")
   .description("Show all running Ralph processes")
-  .action(runStatus);
+  .action(() => run(statusCommand))
 
 program
   .command("stop <name>")
   .description("Stop a running Ralph process by name")
-  .action(runStop);
+  .action((name: string) => run(stopCommand(name)))
 
 program
   .command("restart <name>")
   .description("Stop and restart a Ralph process in its original tmux pane")
-  .action(runRestart);
+  .action((name: string) => run(restartCommand(name)))
 
 program
   .command("log [name]")
   .description("Show event log for a Ralph run")
   .option("-f, --follow", "follow new events in real time")
-  .action(runLogs);
+  .action((name: string | undefined, opts: { follow?: boolean }) =>
+    run(logsCommand(name, opts.follow ?? false))
+  )
 
-await program.parseAsync();
+await program.parseAsync()
