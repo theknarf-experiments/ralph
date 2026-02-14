@@ -1,0 +1,18 @@
+{
+  "name": "ralph",
+  "version": "0.1.0",
+  "description": "Ralph Wiggum loop — autonomous Claude Code iteration runner",
+  "private": true,
+  "bin": {
+    "ralph": "./ralph.ts"
+  },
+  "devDependencies": {
+    "@types/bun": "latest"
+  },
+  "peerDependencies": {
+    "typescript": "^5"
+  },
+  "dependencies": {
+    "commander": "^14.0.3"
+  }
+}
