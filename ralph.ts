@@ -75,7 +75,6 @@ program
   .version("0.1.0")
   .option("--hours <n>", "max runtime in hours", parseFloat, 8)
   .option("--prompt <file>", "prompt file", "PROMPT.md")
-  .option("--check <script>", "acceptance script — exits 0 = Ralph stops")
   .option("--resume", "resume last session for first iteration, then fresh")
   .action(() => run(runCommand(program.opts())))
 

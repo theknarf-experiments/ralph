@@ -18,11 +18,9 @@ function colorForType(type: string): (s: string) => string {
       return c.boldCyan
     case "test_pass":
     case "build_ok":
-    case "check_pass":
       return c.green
     case "test_fail":
     case "build_fail":
-    case "check_fail":
       return c.boldRed
     case "text":
     case "read":

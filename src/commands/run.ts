@@ -13,7 +13,6 @@ import { c, shortenPath, summarizeBash } from "../log"
 const CliOpts = z.object({
   hours: z.number(),
   prompt: z.string(),
-  check: z.string().optional(),
   resume: z.boolean().optional(),
 })
 export type CliOpts = z.infer<typeof CliOpts>
@@ -90,14 +89,6 @@ export const runCommand = (
       return yield* Effect.fail(
         new InvalidPrompt({
           reason: `Prompt file still has the placeholder task description.\nEdit the '# Task' section in ${opts.prompt} before running.`,
-        })
-      )
-    }
-
-    if (opts.check && !existsSync(opts.check)) {
-      return yield* Effect.fail(
-        new InvalidPrompt({
-          reason: `Check script '${opts.check}' not found`,
         })
       )
     }
@@ -315,32 +306,6 @@ export const runCommand = (
       return { exitCode, stderr }
     }
 
-    // --- Check script ---
-
-    async function runCheck(): Promise<boolean> {
-      if (!opts.check) return false
-
-      con.log(`Running acceptance check: ${opts.check}`)
-      const proc = spawn({
-        cmd: [opts.check],
-        stdout: "pipe",
-        stderr: "pipe",
-      })
-
-      const stdout = await new Response(proc.stdout).text()
-      const code = await proc.exited
-
-      stdout
-        .trim()
-        .split("\n")
-        .filter(Boolean)
-        .forEach((line) => {
-          con.log(`  check: ${line}`)
-        })
-
-      return code === 0
-    }
-
     // --- Signal handling ---
 
     function onSignal(signal: string) {
@@ -369,7 +334,6 @@ export const runCommand = (
       `Config: hours=${opts.hours} deadline=${deadlineStr} prompt=${opts.prompt}`
     )
     if (resumeId) con.log(`Resuming session: ${resumeId}`)
-    if (opts.check) con.log(`Acceptance check: ${opts.check}`)
     con.log(`DB: ${DB_PATH}`)
     con.print("")
 
@@ -413,28 +377,6 @@ export const runCommand = (
 
       con.print("")
       con.log(`Iteration ${currentIteration} complete`)
-
-      if (opts.check) {
-        const passed = yield* Effect.promise(() => runCheck())
-        if (passed) {
-          con.log(
-            `Acceptance check PASSED after iteration ${currentIteration}!`
-          )
-          logEvent("check_pass", `iteration=${currentIteration}`)
-          con.print("")
-          con.print("============================================")
-          con.print(
-            `  Ralph finished in ${currentIteration} iteration(s)`
-          )
-          con.print(`  DB: ${DB_PATH}`)
-          con.print("============================================")
-          finalStatus = "completed"
-          return
-        }
-        con.log("Acceptance check not yet passing")
-        logEvent("check_fail", `iteration=${currentIteration}`)
-      }
-
       con.print("")
     }
 
