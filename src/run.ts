@@ -1,15 +1,44 @@
 import type { Command } from "commander";
 import { spawn } from "bun";
 import { existsSync, readFileSync } from "fs";
-import { openDb, getTmuxInfo, DB_PATH } from "./db";
+import { z } from "zod";
+import { openDb, getTmuxInfo, DB_PATH, SessionIdRow } from "./db";
 import { c, log, shortenPath, summarizeBash } from "./log";
-import {
-  CliOpts,
-  BaseEvent,
-  AssistantEvent,
-  ResultEvent,
-  SessionIdRow,
-} from "./schemas";
+
+// --- Schemas ---
+
+const CliOpts = z.object({
+  hours: z.number(),
+  prompt: z.string(),
+  check: z.string().optional(),
+  resume: z.boolean().optional(),
+});
+
+const ContentBlock = z.object({
+  type: z.string(),
+  name: z.string().optional(),
+  input: z.record(z.any()).optional(),
+  text: z.string().optional(),
+});
+
+const BaseEvent = z.object({
+  type: z.string(),
+  session_id: z.string().optional(),
+});
+
+const AssistantEvent = z.object({
+  type: z.literal("assistant"),
+  session_id: z.string().optional(),
+  message: z.object({
+    content: z.array(ContentBlock).default([]),
+  }),
+});
+
+const ResultEvent = z.object({
+  type: z.literal("result"),
+  session_id: z.string().optional(),
+  result: z.string().default(""),
+});
 
 // --- Stream helpers ---
 

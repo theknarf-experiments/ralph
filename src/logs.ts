@@ -1,7 +1,6 @@
 import { z } from "zod";
-import { openDb, findRunByName } from "./db";
+import { openDb, findRunByName, EventRow, RunStatusCheck } from "./db";
 import { c } from "./log";
-import { EventRow, RunStatusCheck } from "./schemas";
 import { homedir } from "os";
 
 function colorForType(type: string): (s: string) => string {

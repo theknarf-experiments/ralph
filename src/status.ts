@@ -1,8 +1,7 @@
 import { z } from "zod";
-import { openDb, isProcessAlive } from "./db";
+import { openDb, isProcessAlive, RunRow } from "./db";
 import { c } from "./log";
 import { generateName } from "./names";
-import { RunRow } from "./schemas";
 import { homedir } from "os";
 
 function shortenProject(path: string): string {

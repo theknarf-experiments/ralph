@@ -4,7 +4,6 @@ import { homedir } from "os";
 import { spawn } from "bun";
 import { z } from "zod";
 import { generateName } from "./names";
-import { RunRow } from "./schemas";
 
 // --- Database ---
 
@@ -68,9 +67,44 @@ export function openDb(): Database {
   return db;
 }
 
-// --- Run lookup ---
+// --- Schemas ---
 
-export type { RunRow } from "./schemas";
+export const RunRow = z.object({
+  id: z.number(),
+  started_at: z.string(),
+  ended_at: z.string().nullable(),
+  prompt_file: z.string(),
+  hours: z.number(),
+  session_id: z.string().nullable(),
+  iterations: z.number(),
+  status: z.string(),
+  project: z.string().nullable(),
+  pid: z.number().nullable(),
+  tmux_session: z.string().nullable(),
+  tmux_window: z.string().nullable(),
+  tmux_pane: z.string().nullable(),
+});
+export type RunRow = z.infer<typeof RunRow>;
+
+export const EventRow = z.object({
+  id: z.number(),
+  run_id: z.number(),
+  iteration: z.number(),
+  timestamp: z.string(),
+  type: z.string(),
+  detail: z.string().nullable(),
+});
+export type EventRow = z.infer<typeof EventRow>;
+
+export const SessionIdRow = z.object({
+  session_id: z.string(),
+});
+
+export const RunStatusCheck = z.object({
+  status: z.string(),
+});
+
+// --- Run lookup ---
 
 export function isProcessAlive(pid: number): boolean {
   try {
