@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import { mkdirSync } from "fs";
 import { homedir } from "os";
 import { spawn } from "bun";
+import { generateName } from "./names";
 
 // --- Database ---
 
@@ -63,6 +64,77 @@ export function openDb(): Database {
   db.run(`CREATE INDEX IF NOT EXISTS idx_events_type ON events(type)`);
 
   return db;
+}
+
+// --- Run lookup ---
+
+export interface RunRow {
+  id: number;
+  started_at: string;
+  ended_at: string | null;
+  prompt_file: string;
+  hours: number;
+  session_id: string | null;
+  iterations: number;
+  status: string;
+  project: string | null;
+  pid: number | null;
+  tmux_session: string | null;
+  tmux_window: string | null;
+  tmux_pane: string | null;
+}
+
+export function isProcessAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function findRunByName(
+  db: Database,
+  name?: string,
+  statusFilter?: string
+): { row: RunRow; name: string } | null {
+  let query = "SELECT * FROM runs";
+  const params: any[] = [];
+  if (statusFilter) {
+    query += " WHERE status = ?";
+    params.push(statusFilter);
+  }
+  query += " ORDER BY id DESC";
+
+  const rows = db.prepare(query).all(...params) as RunRow[];
+
+  if (!name) {
+    if (rows.length === 0) return null;
+    return { row: rows[0], name: generateName(rows[0].id) };
+  }
+
+  // Exact match
+  for (const row of rows) {
+    const n = generateName(row.id);
+    if (n === name) return { row, name: n };
+  }
+
+  // Prefix match
+  const matches: Array<{ row: RunRow; name: string }> = [];
+  for (const row of rows) {
+    const n = generateName(row.id);
+    if (n.startsWith(name)) matches.push({ row, name: n });
+  }
+
+  if (matches.length === 1) return matches[0];
+  if (matches.length > 1) {
+    console.error(
+      `Ambiguous name '${name}', matches: ${matches.map((m) => m.name).join(", ")}`
+    );
+    process.exit(1);
+  }
+
+  return null;
 }
 
 // --- Tmux detection ---

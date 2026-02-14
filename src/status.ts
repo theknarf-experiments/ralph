@@ -1,17 +1,7 @@
-import { openDb } from "./db";
+import { openDb, isProcessAlive } from "./db";
 import { c } from "./log";
+import { generateName } from "./names";
 import { homedir } from "os";
-
-// --- Helpers ---
-
-function isProcessAlive(pid: number): boolean {
-  try {
-    process.kill(pid, 0);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function shortenProject(path: string): string {
   const home = homedir();
@@ -80,10 +70,11 @@ export function runStatus() {
   }
 
   // Display table
-  const header = `${"PID".padEnd(8)}${"Project".padEnd(25)}${"Iter".padEnd(6)}${"Uptime".padEnd(9)}${"Tmux".padEnd(13)}Session`;
+  const header = `${"Name".padEnd(18)}${"PID".padEnd(8)}${"Project".padEnd(25)}${"Iter".padEnd(6)}${"Uptime".padEnd(9)}${"Tmux".padEnd(13)}Session`;
   console.log(c.bold(header));
 
   for (const row of alive) {
+    const name = generateName(row.id).padEnd(18);
     const pid = String(row.pid ?? "?").padEnd(8);
     const project = shortenProject(row.project ?? "?").padEnd(25);
     const iter = String(row.iterations).padEnd(6);
@@ -103,7 +94,7 @@ export function runStatus() {
 
     const session = row.session_id ? row.session_id.slice(0, 8) : "-";
 
-    console.log(`${pid}${project}${iter}${uptime}${tmux}${session}`);
+    console.log(`${name}${pid}${project}${iter}${uptime}${tmux}${session}`);
 
     if (row.pid) {
       const tree = getProcessTree(row.pid);
