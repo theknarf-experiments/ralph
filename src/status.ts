@@ -47,10 +47,9 @@ function getProcessTree(rootPid: number): ProcNode | null {
     if (!info.has(rootPid)) return null;
 
     function build(pid: number): ProcNode {
-      const children: ProcNode[] = [];
-      for (const childPid of childMap.get(pid) ?? []) {
-        if (info.has(childPid)) children.push(build(childPid));
-      }
+      const children = (childMap.get(pid) ?? [])
+        .filter((childPid) => info.has(childPid))
+        .map((childPid) => build(childPid));
       return { pid, args: info.get(pid)!.args, children };
     }
 
@@ -77,9 +76,9 @@ function printTree(
   console.log(c.dim(`  ${prefix}${connector}${pidStr} ${args}`));
 
   const childPrefix = isRoot ? "" : prefix + (isLast ? "   " : "│  ");
-  for (let i = 0; i < node.children.length; i++) {
-    printTree(node.children[i], childPrefix, i === node.children.length - 1, false);
-  }
+  node.children.forEach((child, i) => {
+    printTree(child, childPrefix, i === node.children.length - 1, false);
+  });
 }
 
 // --- Status command ---
@@ -97,17 +96,16 @@ export function runStatus() {
     return;
   }
 
-  // Check each PID and mark dead ones as crashed
-  const alive: typeof rows = [];
-  for (const row of rows) {
-    if (row.pid && !isProcessAlive(row.pid)) {
+  // Mark dead ones as crashed
+  rows
+    .filter((row) => row.pid && !isProcessAlive(row.pid))
+    .forEach((row) => {
       db.prepare(
         "UPDATE runs SET status = 'crashed', ended_at = datetime('now') WHERE id = ?"
       ).run(row.id);
-    } else {
-      alive.push(row);
-    }
-  }
+    });
+
+  const alive = rows.filter((row) => !row.pid || isProcessAlive(row.pid));
 
   if (alive.length === 0) {
     console.log("No running Ralph processes.");

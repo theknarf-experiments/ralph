@@ -17,7 +17,7 @@ const CliOpts = z.object({
 const ContentBlock = z.object({
   type: z.string(),
   name: z.string().optional(),
-  input: z.record(z.any()).optional(),
+  input: z.record(z.string(), z.unknown()).optional(),
   text: z.string().optional(),
 });
 
@@ -43,12 +43,11 @@ const ResultEvent = z.object({
 // --- Stream helpers ---
 
 function extractTestSummary(text: string): string | null {
-  let m = text.match(/test result: ok\. (\d+) passed/);
-  if (m) return `${m[1]} passed`;
-  m = text.match(/test result: FAILED\. (\d+) passed.*?(\d+) failed/);
-  if (m) return `${m[1]} passed, ${m[2]} failed`;
-  m = text.match(/(\d+) passed.*?(\d+) failed/);
-  if (m) return `${m[1]} passed, ${m[2]} failed`;
+  const ok = text.match(/test result: ok\. (\d+) passed/);
+  if (ok) return `${ok[1]} passed`;
+  const fail = text.match(/test result: FAILED\. (\d+) passed.*?(\d+) failed/)
+    ?? text.match(/(\d+) passed.*?(\d+) failed/);
+  if (fail) return `${fail[1]} passed, ${fail[2]} failed`;
   return null;
 }
 
@@ -213,16 +212,13 @@ export async function runLoop(program: Command) {
           }
         } else if (block.type === "text") {
           const text = (block.text ?? "").trim();
-          for (const l of text.split("\n")) {
-            const trimmed = l.trim();
-            if (trimmed) {
-              const msg =
-                trimmed.length > 150
-                  ? trimmed.slice(0, 150) + "..."
-                  : trimmed;
+          text.split("\n")
+            .map((l) => l.trim())
+            .filter(Boolean)
+            .forEach((trimmed) => {
+              const msg = trimmed.length > 150 ? trimmed.slice(0, 150) + "..." : trimmed;
               log(`  ... ${msg}`, c.dim(`  ... ${msg}`));
-            }
-          }
+            });
           if (text) logEvent("text", text);
         }
       }
@@ -264,7 +260,7 @@ export async function runLoop(program: Command) {
   async function runIteration(
     prompt: string,
     resumeSessionId?: string
-  ): Promise<void> {
+  ): Promise<{ exitCode: number; stderr: string }> {
     const cmd = [
       "claude",
       "-p",
@@ -287,6 +283,9 @@ export async function runLoop(program: Command) {
 
     currentProcess = proc;
 
+    // Read stderr concurrently to avoid pipe buffer blocking
+    const stderrPromise = new Response(proc.stderr).text();
+
     const reader = proc.stdout.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -299,15 +298,16 @@ export async function runLoop(program: Command) {
       const lines = buffer.split("\n");
       buffer = lines.pop() ?? "";
 
-      for (const line of lines) {
-        if (line.trim()) processStreamLine(line.trim());
-      }
+      lines.map((l) => l.trim()).filter(Boolean).forEach(processStreamLine);
     }
 
     if (buffer.trim()) processStreamLine(buffer.trim());
 
-    await proc.exited;
+    const exitCode = await proc.exited;
+    const stderr = await stderrPromise;
     currentProcess = null;
+
+    return { exitCode, stderr };
   }
 
   // --- Check script ---
@@ -325,11 +325,9 @@ export async function runLoop(program: Command) {
     const stdout = await new Response(proc.stdout).text();
     const code = await proc.exited;
 
-    if (stdout.trim()) {
-      for (const line of stdout.trim().split("\n")) {
-        log(`  check: ${line}`);
-      }
-    }
+    stdout.trim().split("\n").filter(Boolean).forEach((line) => {
+      log(`  check: ${line}`);
+    });
 
     return code === 0;
   }
@@ -362,11 +360,9 @@ export async function runLoop(program: Command) {
     hour12: false,
   });
 
-  let resumeId: string | undefined;
-  if (opts.resume) {
-    const parsed = SessionIdRow.safeParse(getLastSessionId.get(projectDir));
-    if (parsed.success) resumeId = parsed.data.session_id;
-  }
+  const resumeId = opts.resume
+    ? SessionIdRow.safeParse(getLastSessionId.get(projectDir)).data?.session_id
+    : undefined;
 
   log("Ralph Wiggum loop starting");
   log(
@@ -395,7 +391,14 @@ export async function runLoop(program: Command) {
 
     const isResume = currentIteration === 1 && resumeId !== undefined;
     const prompt = isResume ? "Continue." : readFileSync(opts.prompt, "utf-8");
-    await runIteration(prompt, isResume ? resumeId : undefined);
+    const { exitCode, stderr } = await runIteration(prompt, isResume ? resumeId : undefined);
+
+    if (exitCode !== 0 && !lastSessionId) {
+      const errMsg = stderr.trim() || `exit code ${exitCode}`;
+      log(`Claude failed to start: ${errMsg}`, c.boldRed(`Claude failed to start: ${errMsg}`));
+      logEvent("error", errMsg);
+      shutdown("error", 1);
+    }
 
     logEvent("iteration_end", `iteration=${currentIteration}`);
 

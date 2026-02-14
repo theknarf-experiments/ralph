@@ -26,14 +26,11 @@ export function log(msg: string, coloredMsg?: string) {
 // --- Text helpers ---
 
 export function shortenPath(path: string): string {
-  const prefixes = [process.cwd() + "/", "./"];
-  for (const p of prefixes) {
-    if (path.startsWith(p)) return path.slice(p.length);
-  }
-  return path;
+  const prefix = [process.cwd() + "/", "./"].find((p) => path.startsWith(p));
+  return prefix ? path.slice(prefix.length) : path;
 }
 
 export function summarizeBash(cmd: string): string {
-  cmd = cmd.trim();
-  return cmd.length > 120 ? cmd.slice(0, 120) + "..." : cmd;
+  const trimmed = cmd.trim();
+  return trimmed.length > 120 ? trimmed.slice(0, 120) + "..." : trimmed;
 }

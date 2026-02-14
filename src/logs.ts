@@ -61,9 +61,7 @@ export async function runLogs(
     db.prepare("SELECT id, run_id, iteration, timestamp, type, detail FROM events WHERE run_id = ? ORDER BY id").all(row.id)
   );
 
-  for (const event of events) {
-    printEvent(event);
-  }
+  events.forEach(printEvent);
 
   if (!opts.follow) {
     db.close();
@@ -82,10 +80,10 @@ export async function runLogs(
       ).all(row.id, lastId)
     );
 
-    for (const event of newEvents) {
+    newEvents.forEach((event) => {
       printEvent(event);
       lastId = event.id;
-    }
+    });
 
     // Stop following when run ends
     const current = RunStatusCheck.nullable().safeParse(

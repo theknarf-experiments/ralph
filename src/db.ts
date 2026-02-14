@@ -37,17 +37,17 @@ export function openDb(): Database {
   `);
 
   // Migration: add columns for existing databases
-  for (const col of [
+  [
     "project TEXT",
     "pid INTEGER",
     "tmux_session TEXT",
     "tmux_window TEXT",
     "tmux_pane TEXT",
-  ]) {
+  ].forEach((col) => {
     try {
       db.run(`ALTER TABLE runs ADD COLUMN ${col}`);
     } catch {}
-  }
+  });
 
   db.run(`
     CREATE TABLE IF NOT EXISTS events (
@@ -120,13 +120,10 @@ export function findRunByName(
   name?: string,
   statusFilter?: string
 ): { row: RunRow; name: string } | null {
-  let query = "SELECT * FROM runs";
-  const params: unknown[] = [];
-  if (statusFilter) {
-    query += " WHERE status = ?";
-    params.push(statusFilter);
-  }
-  query += " ORDER BY id DESC";
+  const query = statusFilter
+    ? "SELECT * FROM runs WHERE status = ? ORDER BY id DESC"
+    : "SELECT * FROM runs ORDER BY id DESC";
+  const params = statusFilter ? [statusFilter] : [];
 
   const rows = z.array(RunRow).parse(db.prepare(query).all(...params));
 
@@ -135,19 +132,14 @@ export function findRunByName(
     return { row: rows[0], name: generateName(rows[0].id) };
   }
 
+  const named = rows.map((row) => ({ row, name: generateName(row.id) }));
+
   // Exact match
-  for (const row of rows) {
-    const n = generateName(row.id);
-    if (n === name) return { row, name: n };
-  }
+  const exact = named.find((m) => m.name === name);
+  if (exact) return exact;
 
   // Prefix match
-  const matches: Array<{ row: RunRow; name: string }> = [];
-  for (const row of rows) {
-    const n = generateName(row.id);
-    if (n.startsWith(name)) matches.push({ row, name: n });
-  }
-
+  const matches = named.filter((m) => m.name.startsWith(name));
   if (matches.length === 1) return matches[0];
   if (matches.length > 1) {
     console.error(
