@@ -37,9 +37,9 @@ describe("restartCommand", () => {
     const row = makeRunRow({
       id: 1,
       pid: 9999,
-      tmux_session: "main",
-      tmux_window: "0",
-      tmux_pane: "1",
+      tmux_session_id: "$0",
+      tmux_window_id: "@0",
+      tmux_pane_id: "%1",
       project: "/tmp/proj",
     })
     let sentCmd = null as string | null
@@ -75,9 +75,9 @@ describe("restartCommand", () => {
     const row = makeRunRow({
       id: 1,
       pid: null,
-      tmux_session: "main",
-      tmux_window: "0",
-      tmux_pane: "1",
+      tmux_session_id: "$0",
+      tmux_window_id: "@0",
+      tmux_pane_id: "%1",
     })
 
     const exit = await runExit(
@@ -98,7 +98,7 @@ describe("restartCommand", () => {
     const row = makeRunRow({
       id: 1,
       pid: null,
-      tmux_session: null,
+      tmux_pane_id: null,
       project: "/tmp/proj",
     })
 

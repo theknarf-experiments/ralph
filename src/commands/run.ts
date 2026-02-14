@@ -106,9 +106,9 @@ export const runCommand = (
       hours: opts.hours,
       project: projectDir,
       pid: process.pid,
-      tmuxSession: tmux?.session ?? null,
-      tmuxWindow: tmux?.window ?? null,
-      tmuxPane: tmux?.pane ?? null,
+      tmuxSessionId: tmux?.sessionId ?? null,
+      tmuxWindowId: tmux?.windowId ?? null,
+      tmuxPaneId: tmux?.paneId ?? null,
     })
 
     let currentIteration = 0

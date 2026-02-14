@@ -56,8 +56,8 @@ export const restartCommand = (
       parts.push(`--prompt "${row.prompt_file}"`)
     const cmd = parts.join(" ")
 
-    if (row.tmux_session !== null) {
-      const target = `${row.tmux_session}:${row.tmux_window}.${row.tmux_pane}`
+    if (row.tmux_pane_id !== null) {
+      const target = row.tmux_pane_id
 
       const exists = yield* tmux.paneExists(target)
       if (!exists) {

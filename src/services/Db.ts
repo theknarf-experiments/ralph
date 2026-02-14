@@ -26,9 +26,9 @@ export const RunRow = z.object({
   status: z.string(),
   project: z.string().nullable(),
   pid: z.number().nullable(),
-  tmux_session: z.string().nullable(),
-  tmux_window: z.string().nullable(),
-  tmux_pane: z.string().nullable(),
+  tmux_session_id: z.string().nullable(),
+  tmux_window_id: z.string().nullable(),
+  tmux_pane_id: z.string().nullable(),
 })
 export type RunRow = z.infer<typeof RunRow>
 
@@ -57,9 +57,9 @@ export interface InsertRunOpts {
   hours: number
   project: string
   pid: number
-  tmuxSession: string | null
-  tmuxWindow: string | null
-  tmuxPane: string | null
+  tmuxSessionId: string | null
+  tmuxWindowId: string | null
+  tmuxPaneId: string | null
 }
 
 export class Db extends ServiceMap.Service<
@@ -123,9 +123,9 @@ function openDb(path?: string): Database {
       status TEXT NOT NULL DEFAULT 'running',
       project TEXT,
       pid INTEGER,
-      tmux_session TEXT,
-      tmux_window TEXT,
-      tmux_pane TEXT
+      tmux_session_id TEXT,
+      tmux_window_id TEXT,
+      tmux_pane_id TEXT
     )
   `)
 
@@ -133,9 +133,9 @@ function openDb(path?: string): Database {
   for (const col of [
     "project TEXT",
     "pid INTEGER",
-    "tmux_session TEXT",
-    "tmux_window TEXT",
-    "tmux_pane TEXT",
+    "tmux_session_id TEXT",
+    "tmux_window_id TEXT",
+    "tmux_pane_id TEXT",
   ]) {
     try {
       db.run(`ALTER TABLE runs ADD COLUMN ${col}`)
@@ -174,7 +174,7 @@ export function makeDbLayer(dbPath?: string) {
     )
 
     const stmtInsertRun = db!.prepare(
-      "INSERT INTO runs (prompt_file, hours, project, pid, tmux_session, tmux_window, tmux_pane) VALUES (?, ?, ?, ?, ?, ?, ?)"
+      "INSERT INTO runs (prompt_file, hours, project, pid, tmux_session_id, tmux_window_id, tmux_pane_id) VALUES (?, ?, ?, ?, ?, ?, ?)"
     )
     const stmtUpdateRun = db!.prepare(
       "UPDATE runs SET ended_at = datetime('now'), iterations = ?, status = ?, session_id = ? WHERE id = ?"
@@ -195,9 +195,9 @@ export function makeDbLayer(dbPath?: string) {
                 opts.hours,
                 opts.project,
                 opts.pid,
-                opts.tmuxSession,
-                opts.tmuxWindow,
-                opts.tmuxPane
+                opts.tmuxSessionId,
+                opts.tmuxWindowId,
+                opts.tmuxPaneId
               ).lastInsertRowid
             )
           ),

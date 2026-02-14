@@ -93,9 +93,8 @@ export const statusCommand: Effect.Effect<void, never, Db | ProcessManager | Con
           : `${uptimeMin}m`
       ).padEnd(9)
 
-      const tmux = row.tmux_session
-        ? `${row.tmux_session}:${row.tmux_window ?? "?"}.${row.tmux_pane ?? "?"}`
-            .padEnd(13)
+      const tmux = row.tmux_pane_id
+        ? row.tmux_pane_id.padEnd(13)
         : "-".padEnd(13)
 
       const session = row.session_id ? row.session_id.slice(0, 8) : "-"

@@ -105,9 +105,9 @@ export function makeRunRow(overrides: Partial<RunRow> = {}): RunRow {
     status: "running",
     project: "/tmp/test-project",
     pid: 12345,
-    tmux_session: null,
-    tmux_window: null,
-    tmux_pane: null,
+    tmux_session_id: null,
+    tmux_window_id: null,
+    tmux_pane_id: null,
     ...overrides,
   }
 }

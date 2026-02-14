@@ -26,9 +26,9 @@ const testRun = {
   hours: 8,
   project: "/tmp/test",
   pid: 1234,
-  tmuxSession: null,
-  tmuxWindow: null,
-  tmuxPane: null,
+  tmuxSessionId: null,
+  tmuxWindowId: null,
+  tmuxPaneId: null,
 }
 
 describe("Db service", () => {
