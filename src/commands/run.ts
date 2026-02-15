@@ -339,7 +339,7 @@ export const runCommand = (
 
     logEvent("start", `hours=${opts.hours} prompt=${opts.prompt}`)
 
-    while (Date.now() < deadlineMs) {
+    while (Date.now() < deadlineMs && finalStatus === "timeout") {
       currentIteration++
       const remainingMin = Math.round((deadlineMs - Date.now()) / 60000)
 
